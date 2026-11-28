@@ -1,0 +1,388 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>倉庫管理</title>
+<script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+<style>
+  :root{--bg:#f4f5f7;--card:#fff;--ink:#1d2433;--muted:#6b7385;--line:#e3e6ec;--pri:#c0392b;--pri2:#fbeae8;--in:#1e7d4f;--out:#c0392b;}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:-apple-system,"PingFang TC","Microsoft JhengHei",sans-serif;background:var(--bg);color:var(--ink);font-size:15px}
+  header{background:var(--ink);color:#fff;padding:14px 16px;display:flex;align-items:center;gap:12px;position:sticky;top:0;z-index:5}
+  header h1{font-size:18px;margin:0;flex:1}
+  header button{background:transparent;border:1px solid #fff5;color:#fff;border-radius:8px;padding:6px 10px;font-size:13px}
+  nav{display:flex;background:#fff;border-bottom:1px solid var(--line);position:sticky;top:52px;z-index:4;overflow-x:auto}
+  nav button{flex:1;min-width:76px;border:0;background:none;padding:12px 6px;font-size:15px;color:var(--muted);border-bottom:3px solid transparent}
+  nav button.on{color:var(--pri);border-bottom-color:var(--pri);font-weight:600}
+  main{max-width:1100px;margin:0 auto;padding:14px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:14px}
+  .card h2{font-size:16px;margin:0 0 10px}
+  .row{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end}
+  label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--muted);flex:1;min-width:130px}
+  input,select{font:inherit;padding:9px 10px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--ink)}
+  .btn{font:inherit;border:0;border-radius:8px;padding:10px 16px;background:var(--pri);color:#fff;font-weight:600;cursor:pointer}
+  .btn.ghost{background:var(--pri2);color:var(--pri)}
+  .btn.sm{padding:5px 10px;font-size:13px;font-weight:500}
+  .btn:disabled{opacity:.5}
+  .seg{display:flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+  .seg button{border:0;background:#fff;padding:9px 16px;font:inherit;color:var(--muted)}
+  .seg button.on{background:var(--ink);color:#fff}
+  .tbl-wrap{overflow-x:auto}
+  table{border-collapse:collapse;width:100%;font-size:14px}
+  th,td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
+  th{background:#f8f9fb;color:var(--muted);font-weight:600;position:sticky;top:0}
+  td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+  .in{color:var(--in)} .out{color:var(--out)} .muted{color:var(--muted)}
+  .zero{color:#bbb}
+  .neg{color:#fff;background:var(--out);border-radius:4px;padding:0 4px}
+  .tot{font-weight:700}
+  .items .it{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr) 38px;gap:8px;margin-bottom:8px;align-items:start}
+  .items .it input{width:100%;min-width:0}
+  .items .x{border:0;background:#eee;border-radius:6px;height:38px;font-size:16px;cursor:pointer}
+  .hint{font-size:13px;color:var(--muted);margin-top:6px}
+  .stock-hint{font-size:12px;color:var(--muted)}
+  #toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 18px;border-radius:10px;display:none;z-index:20;max-width:90vw;white-space:pre-line}
+  #toast.err{background:var(--out)}
+  .chips{display:flex;flex-wrap:wrap;gap:8px}
+  .chip{display:flex;align-items:center;gap:8px;background:#f1f2f5;border-radius:20px;padding:6px 6px 6px 12px}
+  .chip b{font-weight:600}
+  .chip button{border:0;background:#fff;border-radius:50%;width:24px;height:24px;cursor:pointer;color:var(--muted)}
+  pre.line{background:#06c7551a;border-left:4px solid #06c755;padding:10px 12px;border-radius:6px;white-space:pre-wrap;font-family:inherit;margin:6px 0}
+  .loading{padding:40px;text-align:center;color:var(--muted)}
+  .hide{display:none}
+</style>
+</head>
+<body>
+<header>
+  <h1>📦 倉庫管理</h1>
+  <button onclick="load()">重新整理</button>
+</header>
+<nav>
+  <button data-tab="stock" class="on">庫存表</button>
+  <button data-tab="entry">登記</button>
+  <button data-tab="ledger">明細</button>
+  <button data-tab="setting">設定</button>
+</nav>
+<main>
+  <div id="loading" class="loading">載入中…</div>
+
+  <!-- 庫存表 -->
+  <section id="tab-stock" class="hide">
+    <div class="card">
+      <div class="row" style="margin-bottom:10px">
+        <label>搜尋品名<input id="stockQ" placeholder="例：開心" oninput="renderStock()"></label>
+        <label style="flex:0 0 auto;min-width:auto;flex-direction:row;align-items:center;gap:6px;color:var(--ink);white-space:nowrap;padding-bottom:10px">
+          <input type="checkbox" id="hideZero" checked onchange="renderStock()">隱藏 0 庫存</label>
+      </div>
+      <div class="tbl-wrap"><table id="stockTbl"></table></div>
+    </div>
+  </section>
+
+  <!-- 登記 -->
+  <section id="tab-entry" class="hide">
+    <div class="card">
+      <h2>進／出貨登記</h2>
+      <div class="row" style="margin-bottom:12px">
+        <div class="seg" id="typeSeg">
+          <button data-t="出貨" class="on">出貨</button><button data-t="進貨">進貨</button><button data-t="調整">盤點調整</button>
+        </div>
+      </div>
+      <div class="row" style="margin-bottom:12px">
+        <label>倉庫<select id="eWh" onchange="renderItemHints()"></select></label>
+        <label>日期<input type="date" id="eDate"></label>
+        <label id="targetWrap">對象<input id="eTarget" placeholder="出給誰"></label>
+        <label>登記者<input id="eBy" placeholder="你的名字"></label>
+      </div>
+      <div class="items" id="items"></div>
+      <button class="btn ghost sm" onclick="addItem()">＋ 再加一項</button>
+      <div class="hint" id="typeHint"></div>
+      <div style="margin-top:14px"><button class="btn" id="saveBtn" onclick="saveEntry()">登記</button></div>
+      <datalist id="pdList"></datalist>
+    </div>
+    <div class="card">
+      <h2>LINE 群組怎麼打</h2>
+      <pre class="line">出貨 A倉 9發開心 10箱 阿中</pre>
+      <pre class="line">出貨 A倉 給阿中
+9發開心 10箱
+大龍炮 5箱</pre>
+      <pre class="line">進貨 A倉 9發開心 1000箱</pre>
+      <div class="hint">查庫存打「庫存」或「庫存 A倉」；打錯了打「撤銷」；打「倉庫說明」看全部指令。登記者自動帶 LINE 名字。</div>
+    </div>
+  </section>
+
+  <!-- 明細 -->
+  <section id="tab-ledger" class="hide">
+    <div class="card">
+      <div class="row" style="margin-bottom:10px">
+        <label>倉庫<select id="lWh" onchange="renderLedger()"></select></label>
+        <label>品名<select id="lPd" onchange="renderLedger()"></select></label>
+        <label>對象／登記者<input id="lQ" oninput="renderLedger()" placeholder="搜尋"></label>
+        <label>從<input type="date" id="lFrom" onchange="renderLedger()"></label>
+        <label>到<input type="date" id="lTo" onchange="renderLedger()"></label>
+      </div>
+      <div class="row" style="margin-bottom:10px">
+        <button class="btn ghost sm" onclick="exportXlsx()">匯出 Excel（每個品項一頁）</button>
+        <span class="muted" id="lSum" style="font-size:13px"></span>
+      </div>
+      <div class="tbl-wrap"><table id="ledgerTbl"></table></div>
+    </div>
+  </section>
+
+  <!-- 設定 -->
+  <section id="tab-setting" class="hide">
+    <div class="card">
+      <h2>倉庫代號</h2>
+      <div class="chips" id="whChips" style="margin-bottom:12px"></div>
+      <div class="row">
+        <label>代號<input id="nWhCode" placeholder="例：A"></label>
+        <label>名稱（可不填）<input id="nWhName" placeholder="例：大園倉"></label>
+        <button class="btn" onclick="addWh()">新增倉庫</button>
+      </div>
+      <div class="hint">LINE 上打「A」「A倉」或名稱「大園倉」都認得。</div>
+    </div>
+    <div class="card">
+      <h2>品項</h2>
+      <div class="chips" id="pdChips" style="margin-bottom:12px"></div>
+      <div class="row">
+        <label>品名<input id="nPd" placeholder="例：9發開心"></label>
+        <button class="btn" onclick="addPd()">新增品項</button>
+      </div>
+      <div class="hint">進貨時打新品名也會自動加進來。品名盡量不要太像，LINE 才不會認錯。</div>
+    </div>
+    <div class="card">
+      <h2>連線</h2>
+      <label>Apps Script 網址<input id="apiUrl" placeholder="https://script.google.com/macros/s/.../exec"></label>
+      <div style="margin-top:10px"><button class="btn ghost sm" onclick="saveApi()">儲存</button></div>
+    </div>
+  </section>
+</main>
+<div id="toast"></div>
+
+<script>
+// ★ 部署 Apps Script 後，把網址貼在這裡（或在「設定」頁貼上）
+const DEFAULT_API = 'https://script.google.com/macros/s/AKfycbx2cOJLoEs87XuTUCgY5SNb7TPfnneFOA3n-SAmtflf0LTmQIzsLuIeRcqrL3b_0s4/exec';
+
+let API = '';
+try { API = localStorage.getItem('wh_api') || DEFAULT_API; } catch (e) { API = DEFAULT_API; }
+let DB = { warehouses: [], products: [], records: [] };
+let entryType = '出貨';
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const today = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); };
+const signed = r => r.type === '出貨' ? -r.qty : r.qty;
+const whLabel = code => { const w = DB.warehouses.find(w => w.code === code); return w && w.name ? `${code} ${w.name}` : code; };
+
+function toast(msg, err) {
+  const t = $('toast'); t.textContent = msg; t.className = err ? 'err' : ''; t.style.display = 'block';
+  clearTimeout(t._h); t._h = setTimeout(() => t.style.display = 'none', err ? 5000 : 2200);
+}
+
+async function load() {
+  if (!API) { showTab('setting'); $('loading').classList.add('hide'); toast('請先在「設定」貼上 Apps Script 網址', true); return; }
+  try {
+    const r = await fetch(API + '?t=' + Date.now());
+    DB = await r.json();
+    $('loading').classList.add('hide');
+    renderAll();
+  } catch (e) { $('loading').textContent = '連不上後端，請檢查設定頁的網址'; }
+}
+
+async function post(body) {
+  const r = await fetch(API, { method: 'POST', body: JSON.stringify(body) }); // text/plain，不觸發 CORS 預檢
+  const res = await r.json();
+  if (!res.ok) throw new Error((res.errors || ['失敗']).join('\n'));
+  return res;
+}
+
+/* ---------- 分頁 ---------- */
+document.querySelectorAll('nav button').forEach(b => b.onclick = () => showTab(b.dataset.tab));
+function showTab(name) {
+  document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === name));
+  document.querySelectorAll('main section').forEach(s => s.classList.toggle('hide', s.id !== 'tab-' + name));
+  try { localStorage.setItem('wh_tab', name); } catch (e) { }
+}
+
+function stockMap() {
+  const m = {};
+  DB.records.forEach(r => { const k = r.wh + '|' + r.product; m[k] = (m[k] || 0) + signed(r); });
+  return m;
+}
+
+function renderAll() {
+  renderStock(); renderEntryOptions(); renderLedgerOptions(); renderLedger(); renderSetting();
+}
+
+/* ---------- 庫存表 ---------- */
+function renderStock() {
+  const m = stockMap(), q = $('stockQ').value.trim(), hide = $('hideZero').checked;
+  const whs = DB.warehouses;
+  const lastOut = {};
+  DB.records.forEach(r => { if (r.type === '出貨' && (!lastOut[r.product] || r.date >= lastOut[r.product].date)) lastOut[r.product] = r; });
+  let rows = DB.products.filter(p => !q || p.name.includes(q)).map(p => {
+    const per = whs.map(w => m[w.code + '|' + p.name] || 0);
+    return { name: p.name, per, total: per.reduce((a, b) => a + b, 0), last: lastOut[p.name] };
+  });
+  if (hide) rows = rows.filter(r => r.per.some(n => n !== 0));
+  const cell = n => n === 0 ? '<span class="zero">0</span>' : n < 0 ? `<span class="neg">${n}</span>` : n;
+  let h = `<tr><th>品名</th>${whs.map(w => `<th class="n">${esc(whLabel(w.code))}</th>`).join('')}<th class="n">合計</th><th>最近出貨</th></tr>`;
+  if (!rows.length) h += `<tr><td colspan="${whs.length + 3}" class="muted">沒有資料</td></tr>`;
+  rows.forEach(r => {
+    h += `<tr><td><a href="#" onclick="jumpLedger('${esc(r.name)}');return false">${esc(r.name)}</a></td>${r.per.map(n => `<td class="n">${cell(n)}</td>`).join('')}<td class="n tot">${cell(r.total)}</td>
+      <td class="muted">${r.last ? `${r.last.date.slice(5)} ${r.last.qty}箱→${esc(r.last.target || '—')}` : '—'}</td></tr>`;
+  });
+  if (rows.length > 1) {
+    const sums = whs.map((w, i) => rows.reduce((a, r) => a + r.per[i], 0));
+    h += `<tr class="tot"><td>總計</td>${sums.map(n => `<td class="n">${n}</td>`).join('')}<td class="n">${sums.reduce((a, b) => a + b, 0)}</td><td></td></tr>`;
+  }
+  $('stockTbl').innerHTML = h;
+}
+function jumpLedger(name) { $('lPd').value = name; $('lWh').value = ''; renderLedger(); showTab('ledger'); }
+
+/* ---------- 登記 ---------- */
+document.querySelectorAll('#typeSeg button').forEach(b => b.onclick = () => {
+  entryType = b.dataset.t;
+  document.querySelectorAll('#typeSeg button').forEach(x => x.classList.toggle('on', x === b));
+  $('targetWrap').classList.toggle('hide', entryType !== '出貨');
+  $('typeHint').textContent = entryType === '調整' ? '盤點調整：多出來填正數，少了填負數（例：-3）。' : entryType === '進貨' ? '新品名直接打，會自動加入品項。' : '';
+  renderItemHints();
+});
+
+function renderEntryOptions() {
+  const sel = $('eWh'), keep = sel.value;
+  sel.innerHTML = DB.warehouses.map(w => `<option value="${esc(w.code)}">${esc(whLabel(w.code))}</option>`).join('');
+  if (keep) sel.value = keep;
+  $('pdList').innerHTML = DB.products.map(p => `<option value="${esc(p.name)}">`).join('');
+  if (!$('eDate').value) $('eDate').value = today();
+  try { $('eBy').value = $('eBy').value || localStorage.getItem('wh_by') || ''; } catch (e) { }
+  if (!$('items').children.length) addItem();
+  renderItemHints();
+}
+function addItem() {
+  const d = document.createElement('div'); d.className = 'it';
+  d.innerHTML = `<div><input list="pdList" placeholder="品名" class="iPd" oninput="renderItemHints()" style="width:100%"><div class="stock-hint"></div></div>
+    <input type="number" inputmode="numeric" placeholder="箱數" class="iQty">
+    <button class="x" onclick="this.parentElement.remove()">×</button>`;
+  $('items').appendChild(d);
+}
+function renderItemHints() {
+  const m = stockMap(), wh = $('eWh').value;
+  document.querySelectorAll('#items .it').forEach(it => {
+    const p = it.querySelector('.iPd').value.trim();
+    const known = DB.products.some(x => x.name === p);
+    it.querySelector('.stock-hint').textContent = !p ? '' : known ? `${wh} 現有 ${m[wh + '|' + p] || 0} 箱` : (entryType === '進貨' ? '新品項' : '⚠ 沒有這個品項');
+  });
+}
+async function saveEntry() {
+  const records = [...document.querySelectorAll('#items .it')].map(it => ({
+    type: entryType, wh: $('eWh').value, date: $('eDate').value || today(),
+    product: it.querySelector('.iPd').value.trim(), qty: Number(it.querySelector('.iQty').value),
+    target: entryType === '出貨' ? $('eTarget').value.trim() : '', by: $('eBy').value.trim()
+  })).filter(r => r.product || r.qty);
+  if (!records.length) return toast('請填品名和箱數', true);
+  if (!records[0].by) return toast('請填登記者', true);
+  try { localStorage.setItem('wh_by', records[0].by); } catch (e) { }
+  $('saveBtn').disabled = true;
+  try {
+    await post({ action: 'addRecords', records });
+    toast(`✅ 已登記${entryType} ${records.length} 項`);
+    $('items').innerHTML = ''; addItem(); $('eTarget').value = '';
+    await load();
+  } catch (e) { toast(e.message, true); }
+  $('saveBtn').disabled = false;
+}
+
+/* ---------- 明細 ---------- */
+function renderLedgerOptions() {
+  const keepW = $('lWh').value, keepP = $('lPd').value;
+  $('lWh').innerHTML = '<option value="">全部倉庫</option>' + DB.warehouses.map(w => `<option value="${esc(w.code)}">${esc(whLabel(w.code))}</option>`).join('');
+  $('lPd').innerHTML = '<option value="">全部品項</option>' + DB.products.map(p => `<option>${esc(p.name)}</option>`).join('');
+  $('lWh').value = keepW; $('lPd').value = keepP;
+}
+/** 依日期排序並算出每筆之後的庫存（每個倉庫＋品項分開算） */
+function withBalance() {
+  const sorted = DB.records.slice().sort((a, b) => (a.date + a.created).localeCompare(b.date + b.created));
+  const bal = {};
+  return sorted.map(r => { const k = r.wh + '|' + r.product; bal[k] = (bal[k] || 0) + signed(r); return Object.assign({}, r, { bal: bal[k] }); });
+}
+function filteredLedger() {
+  const w = $('lWh').value, p = $('lPd').value, q = $('lQ').value.trim(), f = $('lFrom').value, t = $('lTo').value;
+  return withBalance().filter(r => (!w || r.wh === w) && (!p || r.product === p) && (!f || r.date >= f) && (!t || r.date <= t)
+    && (!q || r.target.includes(q) || r.by.includes(q)));
+}
+function renderLedger() {
+  const rows = filteredLedger();
+  const inSum = rows.filter(r => r.type === '進貨').reduce((a, r) => a + r.qty, 0);
+  const outSum = rows.filter(r => r.type === '出貨').reduce((a, r) => a + r.qty, 0);
+  $('lSum').textContent = `${rows.length} 筆｜進貨 ${inSum} 箱｜出貨 ${outSum} 箱`;
+  let h = '<tr><th>日期</th><th>倉庫</th><th>品名</th><th class="n">進貨</th><th class="n">出貨</th><th class="n">庫存</th><th>對象</th><th>登記者</th><th>來源</th><th></th></tr>';
+  if (!rows.length) h += '<tr><td colspan="10" class="muted">沒有紀錄</td></tr>';
+  rows.forEach(r => {
+    const inQ = r.type === '進貨' ? r.qty : r.type === '調整' && r.qty > 0 ? '+' + r.qty : '';
+    const outQ = r.type === '出貨' ? r.qty : r.type === '調整' && r.qty < 0 ? r.qty : '';
+    h += `<tr><td>${esc(r.date)}</td><td>${esc(r.wh)}</td><td>${esc(r.product)}</td>
+      <td class="n in">${inQ}</td><td class="n out">${outQ}</td><td class="n tot">${r.bal}</td>
+      <td>${esc(r.target)}${r.type === '調整' ? '<span class="muted">盤點調整</span>' : ''}</td><td>${esc(r.by)}</td><td class="muted">${esc(r.source)}</td>
+      <td><button class="btn ghost sm" onclick="delRec('${esc(r.id)}')">刪除</button></td></tr>`;
+  });
+  $('ledgerTbl').innerHTML = h;
+}
+async function delRec(id) {
+  const r = DB.records.find(x => x.id === id);
+  if (!confirm(`刪除這筆？\n${r.date} ${r.type} ${r.wh} ${r.product} ${r.qty}箱 ${r.target}`)) return;
+  try { await post({ action: 'delRecord', id }); toast('已刪除'); await load(); } catch (e) { toast(e.message, true); }
+}
+
+/** 匯出成跟範例一樣的格式：每個「品項＋倉庫」一頁，標題列「品名：xxx」 */
+function exportXlsx() {
+  if (!window.XLSX) return toast('Excel 元件載入失敗，請重新整理', true);
+  const rows = filteredLedger();
+  if (!rows.length) return toast('沒有紀錄可以匯出', true);
+  const wb = XLSX.utils.book_new(), groups = {}, used = {};
+  rows.forEach(r => { (groups[r.product + '|' + r.wh] ||= []).push(r); });
+  Object.entries(groups).forEach(([k, list]) => {
+    const [pd, wh] = k.split('|');
+    const aoa = [[`品名：${pd}（${whLabel(wh)}）`], ['日期', '進貨', '出貨', '庫存', '登記者', '對象']];
+    list.forEach(r => aoa.push([r.date,
+      r.type === '進貨' ? r.qty : r.type === '調整' && r.qty > 0 ? r.qty : '',
+      r.type === '出貨' ? r.qty : r.type === '調整' && r.qty < 0 ? -r.qty : '',
+      r.bal, r.by, r.type === '調整' ? '盤點調整' : r.target]));
+    const ws = XLSX.utils.aoa_to_sheet(aoa);
+    ws['!cols'] = [{ wch: 12 }, { wch: 8 }, { wch: 8 }, { wch: 8 }, { wch: 10 }, { wch: 14 }];
+    let name = `${pd}-${wh}`.replace(/[\\\/\?\*\[\]:]/g, '').slice(0, 28);
+    if (used[name]) name = name.slice(0, 25) + '_' + (++used[name]); else used[name] = 1;
+    XLSX.utils.book_append_sheet(wb, ws, name);
+  });
+  XLSX.writeFile(wb, `庫存明細_${today()}.xlsx`);
+}
+
+/* ---------- 設定 ---------- */
+function renderSetting() {
+  $('whChips').innerHTML = DB.warehouses.map(w => `<span class="chip"><b>${esc(w.code)}</b>${esc(w.name)}<button onclick="delWh('${esc(w.code)}')">×</button></span>`).join('') || '<span class="muted">還沒有倉庫</span>';
+  $('pdChips').innerHTML = DB.products.map(p => `<span class="chip">${esc(p.name)}<button onclick="delPd('${esc(p.name)}')">×</button></span>`).join('') || '<span class="muted">還沒有品項</span>';
+  $('apiUrl').value = API;
+}
+async function addWh() {
+  const code = $('nWhCode').value.trim(); if (!code) return toast('請填代號', true);
+  try { await post({ action: 'addWarehouse', code, name: $('nWhName').value.trim() }); $('nWhCode').value = $('nWhName').value = ''; toast('已新增'); await load(); } catch (e) { toast(e.message, true); }
+}
+async function delWh(code) { if (!confirm(`刪除倉庫 ${code}？`)) return; try { await post({ action: 'delWarehouse', code }); await load(); } catch (e) { toast(e.message, true); } }
+async function addPd() {
+  const name = $('nPd').value.trim(); if (!name) return toast('請填品名', true);
+  try { await post({ action: 'addProduct', name }); $('nPd').value = ''; toast('已新增'); await load(); } catch (e) { toast(e.message, true); }
+}
+async function delPd(name) { if (!confirm(`刪除品項 ${name}？`)) return; try { await post({ action: 'delProduct', name }); await load(); } catch (e) { toast(e.message, true); } }
+function saveApi() {
+  API = $('apiUrl').value.trim();
+  try { localStorage.setItem('wh_api', API); } catch (e) { }
+  toast('已儲存'); load();
+}
+
+let startTab = 'stock';
+try { startTab = localStorage.getItem('wh_tab') || 'stock'; } catch (e) { }
+showTab(startTab);
+load();
+</script>
+</body>
+</html>
