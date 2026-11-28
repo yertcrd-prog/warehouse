@@ -148,7 +148,7 @@
         <label>品名<input id="nPd" placeholder="例：9發開心"></label>
         <button class="btn" onclick="addPd()">新增品項</button>
       </div>
-      <div class="hint">進貨時打新品名也會自動加進來。品名盡量不要太像，LINE 才不會認錯。</div>
+      <div class="hint">進貨時打新品名也會自動加進來。按 ✎ 可以設定別名（例：語音常打錯的寫法）。「100萬」打成 1000000 或 一百萬、「9發」打成 九發 都會自動認得。</div>
     </div>
     <div class="card">
       <h2>連線</h2>
@@ -360,7 +360,7 @@ function exportXlsx() {
 /* ---------- 設定 ---------- */
 function renderSetting() {
   $('whChips').innerHTML = DB.warehouses.map(w => `<span class="chip"><b>${esc(w.code)}</b>${esc(w.name)}<button onclick="delWh('${esc(w.code)}')">×</button></span>`).join('') || '<span class="muted">還沒有倉庫</span>';
-  $('pdChips').innerHTML = DB.products.map(p => `<span class="chip">${esc(p.name)}<button onclick="delPd('${esc(p.name)}')">×</button></span>`).join('') || '<span class="muted">還沒有品項</span>';
+  $('pdChips').innerHTML = DB.products.map(p => `<span class="chip">${esc(p.name)}${(p.aliases || []).length ? `<span class="muted" style="font-size:12px">（${esc(p.aliases.join('、'))}）</span>` : ''}<button title="設定別名" onclick="editAlias('${esc(p.name)}')">✎</button><button onclick="delPd('${esc(p.name)}')">×</button></span>`).join('') || '<span class="muted">還沒有品項</span>';
   $('apiUrl').value = API;
 }
 async function addWh() {
@@ -371,6 +371,12 @@ async function delWh(code) { if (!confirm(`刪除倉庫 ${code}？`)) return; tr
 async function addPd() {
   const name = $('nPd').value.trim(); if (!name) return toast('請填品名', true);
   try { await post({ action: 'addProduct', name }); $('nPd').value = ''; toast('已新增'); await load(); } catch (e) { toast(e.message, true); }
+}
+async function editAlias(name) {
+  const p = DB.products.find(x => x.name === name);
+  const v = prompt(`「${name}」的別名（LINE 打這些字也算這個品項，用逗號分開）\n例：一百萬, 1000000\n（數字寫法如 1000000、一百萬 已經會自動認得）`, (p.aliases || []).join(', '));
+  if (v === null) return;
+  try { await post({ action: 'setAliases', name, aliases: v.split(/[,，、\s]+/).filter(Boolean).join(',') }); toast('已儲存'); await load(); } catch (e) { toast(e.message, true); }
 }
 async function delPd(name) { if (!confirm(`刪除品項 ${name}？`)) return; try { await post({ action: 'delProduct', name }); await load(); } catch (e) { toast(e.message, true); } }
 function saveApi() {
