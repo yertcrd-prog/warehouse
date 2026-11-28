@@ -210,7 +210,7 @@ async function load() {
     const r = await fetch(API, { method: 'POST', body: JSON.stringify({ action: 'getAll', key: KEY }) });
     res = await r.json();
   } catch (e) { $('loading').textContent = '連不上後端，請檢查設定頁的網址'; return; }
-  if (res.needSetup || res.unauthorized) return showLogin(res.needSetup, KEY && res.unauthorized);
+  if (res.needSetup || res.unauthorized) return showLogin(res.needSetup, KEY && res.unauthorized, res.errors && res.errors[0]);
   $('login').classList.add('hide');
   DB = res;
   $('loading').classList.add('hide');
@@ -220,16 +220,16 @@ async function load() {
 async function post(body) {
   const r = await fetch(API, { method: 'POST', body: JSON.stringify(Object.assign({ key: KEY }, body)) }); // text/plain，不觸發 CORS 預檢
   const res = await r.json();
-  if (res.unauthorized) { showLogin(false, true); throw new Error('密碼錯誤，請重新登入'); }
+  if (res.unauthorized) { const m = (res.errors && res.errors[0]) || '密碼錯誤'; showLogin(false, true, m); throw new Error(m); }
   if (!res.ok) throw new Error((res.errors || ['失敗']).join('\n'));
   return res;
 }
 
 /* ---------- 密碼 ---------- */
-function showLogin(setup, wrong) {
+function showLogin(setup, wrong, msg) {
   needSetup = !!setup;
   $('loginTitle').textContent = setup ? '📦 第一次使用' : '📦 倉庫管理';
-  $('loginHint').textContent = setup ? '請設定密碼（至少 4 個字），之後大家都用這組密碼' : (wrong ? '密碼錯誤，請再輸入一次' : '請輸入密碼');
+  $('loginHint').textContent = setup ? '請設定密碼（至少 4 個字），之後大家都用這組密碼' : (wrong ? (msg && msg !== '密碼錯誤' ? msg : '密碼錯誤，請再輸入一次') : '請輸入密碼');
   $('login').classList.remove('hide');
   $('loading').classList.add('hide');
   $('loginPw').value = '';
