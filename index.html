@@ -51,6 +51,10 @@
   pre.line{background:#06c7551a;border-left:4px solid #06c755;padding:10px 12px;border-radius:6px;white-space:pre-wrap;font-family:inherit;margin:6px 0}
   .loading{padding:40px;text-align:center;color:var(--muted)}
   .hide{display:none}
+  #login{position:fixed;inset:0;background:var(--bg);z-index:30;display:flex;align-items:center;justify-content:center;padding:20px}
+  #login .card{width:100%;max-width:340px;text-align:center}
+  #login input{width:100%;margin:12px 0;font-size:18px;text-align:center;letter-spacing:4px}
+  #login .btn{width:100%}
 </style>
 </head>
 <body>
@@ -151,12 +155,28 @@
       <div class="hint">進貨時打新品名也會自動加進來。按 ✎ 可以設定別名（例：語音常打錯的寫法）。「100萬」打成 1000000 或 一百萬、「9發」打成 九發 都會自動認得。</div>
     </div>
     <div class="card">
+      <h2>密碼</h2>
+      <div class="row">
+        <label>新密碼<input type="password" id="newPw" placeholder="至少 4 個字"></label>
+        <button class="btn" onclick="changePw()">更改密碼</button>
+        <button class="btn ghost" onclick="logout()">登出這台裝置</button>
+      </div>
+    </div>
+    <div class="card">
       <h2>連線</h2>
       <label>Apps Script 網址<input id="apiUrl" placeholder="https://script.google.com/macros/s/.../exec"></label>
       <div style="margin-top:10px"><button class="btn ghost sm" onclick="saveApi()">儲存</button></div>
     </div>
   </section>
 </main>
+<div id="login" class="hide">
+  <div class="card">
+    <h2 id="loginTitle">📦 倉庫管理</h2>
+    <div class="muted" id="loginHint" style="font-size:14px">請輸入密碼</div>
+    <input type="password" id="loginPw" inputmode="numeric" autocomplete="current-password" onkeydown="if(event.key==='Enter')doLogin()">
+    <button class="btn" onclick="doLogin()">進入</button>
+  </div>
+</div>
 <div id="toast"></div>
 
 <script>
@@ -166,6 +186,9 @@ const DEFAULT_API = 'https://script.google.com/macros/s/AKfycbx2cOJLoEs87XuTUCgY
 let API = '';
 try { API = localStorage.getItem('wh_api') || DEFAULT_API; } catch (e) { API = DEFAULT_API; }
 let DB = { warehouses: [], products: [], records: [] };
+let KEY = '';
+try { KEY = localStorage.getItem('wh_key') || ''; } catch (e) { }
+let needSetup = false;
 let entryType = '出貨';
 
 const $ = id => document.getElementById(id);
@@ -181,19 +204,58 @@ function toast(msg, err) {
 
 async function load() {
   if (!API) { showTab('setting'); $('loading').classList.add('hide'); toast('請先在「設定」貼上 Apps Script 網址', true); return; }
+  let res;
   try {
-    const r = await fetch(API + '?t=' + Date.now());
-    DB = await r.json();
-    $('loading').classList.add('hide');
-    renderAll();
-  } catch (e) { $('loading').textContent = '連不上後端，請檢查設定頁的網址'; }
+    const r = await fetch(API, { method: 'POST', body: JSON.stringify({ action: 'getAll', key: KEY }) });
+    res = await r.json();
+  } catch (e) { $('loading').textContent = '連不上後端，請檢查設定頁的網址'; return; }
+  if (res.needSetup || res.unauthorized) return showLogin(res.needSetup, KEY && res.unauthorized);
+  $('login').classList.add('hide');
+  DB = res;
+  $('loading').classList.add('hide');
+  renderAll();
 }
 
 async function post(body) {
-  const r = await fetch(API, { method: 'POST', body: JSON.stringify(body) }); // text/plain，不觸發 CORS 預檢
+  const r = await fetch(API, { method: 'POST', body: JSON.stringify(Object.assign({ key: KEY }, body)) }); // text/plain，不觸發 CORS 預檢
   const res = await r.json();
+  if (res.unauthorized) { showLogin(false, true); throw new Error('密碼錯誤，請重新登入'); }
   if (!res.ok) throw new Error((res.errors || ['失敗']).join('\n'));
   return res;
+}
+
+/* ---------- 密碼 ---------- */
+function showLogin(setup, wrong) {
+  needSetup = !!setup;
+  $('loginTitle').textContent = setup ? '📦 第一次使用' : '📦 倉庫管理';
+  $('loginHint').textContent = setup ? '請設定密碼（至少 4 個字），之後大家都用這組密碼' : (wrong ? '密碼錯誤，請再輸入一次' : '請輸入密碼');
+  $('login').classList.remove('hide');
+  $('loading').classList.add('hide');
+  $('loginPw').value = '';
+  setTimeout(() => $('loginPw').focus(), 50);
+}
+async function doLogin() {
+  const pw = $('loginPw').value.trim();
+  if (!pw) return;
+  if (needSetup) {
+    try { await post({ action: 'setupPassword', newPassword: pw }); } catch (e) { return toast(e.message, true); }
+  }
+  KEY = pw;
+  try { localStorage.setItem('wh_key', KEY); } catch (e) { }
+  load();
+}
+async function changePw() {
+  const pw = $('newPw').value.trim();
+  if (pw.length < 4) return toast('密碼至少 4 個字', true);
+  try {
+    await post({ action: 'changePassword', newPassword: pw });
+    KEY = pw; try { localStorage.setItem('wh_key', KEY); } catch (e) { }
+    $('newPw').value = ''; toast('密碼已更改，其他裝置要重新輸入');
+  } catch (e) { toast(e.message, true); }
+}
+function logout() {
+  KEY = ''; try { localStorage.removeItem('wh_key'); } catch (e) { }
+  showLogin(false, false);
 }
 
 /* ---------- 分頁 ---------- */
