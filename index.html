@@ -48,6 +48,11 @@
   .chip{display:flex;align-items:center;gap:8px;background:#f1f2f5;border-radius:20px;padding:6px 6px 6px 12px}
   .chip b{font-weight:600}
   .chip button{border:0;background:#fff;border-radius:50%;width:24px;height:24px;cursor:pointer;color:var(--muted)}
+  .whlist{display:flex;flex-direction:column;gap:8px}
+  .whrow{display:flex;align-items:center;gap:10px;background:#f6f7f9;border-radius:10px;padding:8px 10px}
+  .whrow b{min-width:48px}
+  .whrow .grow{flex:1}
+  .btn.danger{background:#fff;color:var(--out);border:1px solid #f0c4be}
   pre.line{background:#06c7551a;border-left:4px solid #06c755;padding:10px 12px;border-radius:6px;white-space:pre-wrap;font-family:inherit;margin:6px 0}
   .loading{padding:40px;text-align:center;color:var(--muted)}
   .hide{display:none}
@@ -138,7 +143,7 @@
   <section id="tab-setting" class="hide">
     <div class="card">
       <h2>倉庫代號</h2>
-      <div class="chips" id="whChips" style="margin-bottom:12px"></div>
+      <div class="whlist" id="whChips" style="margin-bottom:12px"></div>
       <div class="row">
         <label>代號<input id="nWhCode" placeholder="例：A"></label>
         <label>名稱（可不填）<input id="nWhName" placeholder="例：大園倉"></label>
@@ -422,7 +427,8 @@ function exportXlsx() {
 
 /* ---------- 設定 ---------- */
 function renderSetting() {
-  $('whChips').innerHTML = DB.warehouses.map(w => `<span class="chip"><b>${esc(w.code)}</b>${esc(w.name)}<button onclick="delWh('${esc(w.code)}')">×</button></span>`).join('') || '<span class="muted">還沒有倉庫</span>';
+  const cnt = {}; DB.records.forEach(r => { cnt[r.wh] = (cnt[r.wh] || 0) + 1; });
+  $('whChips').innerHTML = DB.warehouses.map(w => `<div class="whrow"><b>${esc(w.code)}</b><span class="grow">${esc(w.name)} <span class="muted" style="font-size:12px">${cnt[w.code] || 0} 筆紀錄</span></span><button class="btn sm danger" onclick="delWh('${esc(w.code)}')">刪除</button></div>`).join('') || '<span class="muted">還沒有倉庫</span>';
   $('pdChips').innerHTML = DB.products.map(p => `<span class="chip">${esc(p.name)}${(p.aliases || []).length ? `<span class="muted" style="font-size:12px">（${esc(p.aliases.join('、'))}）</span>` : ''}<button title="設定別名" onclick="editAlias('${esc(p.name)}')">✎</button><button onclick="delPd('${esc(p.name)}')">×</button></span>`).join('') || '<span class="muted">還沒有品項</span>';
   $('apiUrl').value = API;
 }
@@ -430,7 +436,22 @@ async function addWh() {
   const code = $('nWhCode').value.trim(); if (!code) return toast('請填代號', true);
   try { await post({ action: 'addWarehouse', code, name: $('nWhName').value.trim() }); $('nWhCode').value = $('nWhName').value = ''; toast('已新增'); await load(); } catch (e) { toast(e.message, true); }
 }
-async function delWh(code) { if (!confirm(`刪除倉庫 ${code}？`)) return; try { await post({ action: 'delWarehouse', code }); await load(); } catch (e) { toast(e.message, true); } }
+async function delWh(code) {
+  const n = DB.records.filter(r => r.wh === code).length;
+  const m = stockMap(), left = DB.products.reduce((a, p) => a + (m[code + '|' + p.name] || 0), 0);
+  if (!n) {
+    if (!confirm(`刪除倉庫「${whLabel(code)}」？`)) return;
+  } else {
+    const v = prompt(`⚠ 倉庫「${whLabel(code)}」有 ${n} 筆進出貨紀錄（目前庫存 ${left} 箱）。\n刪除倉庫會連這些紀錄一起刪掉，網頁上無法復原。\n\n確定要刪除，請輸入倉庫代號：${code}`);
+    if (v === null) return;
+    if (v.trim() !== code) return toast('代號不符，沒有刪除', true);
+  }
+  try {
+    const res = await post({ action: 'delWarehouse', code, force: n > 0 });
+    toast(`已刪除倉庫 ${code}` + (res.removed ? `（含 ${res.removed} 筆紀錄）` : ''));
+    await load();
+  } catch (e) { toast(e.message, true); }
+}
 async function addPd() {
   const name = $('nPd').value.trim(); if (!name) return toast('請填品名', true);
   try { await post({ action: 'addProduct', name }); $('nPd').value = ''; toast('已新增'); await load(); } catch (e) { toast(e.message, true); }
