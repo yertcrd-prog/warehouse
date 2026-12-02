@@ -200,7 +200,7 @@ let entryType = '出貨';
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const today = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); };
-const signed = r => r.type === '出貨' ? -r.qty : r.qty;
+const signed = r => (r.type === '出貨' || r.type === '轉出') ? -r.qty : r.qty;
 const whLabel = code => { const w = DB.warehouses.find(w => w.code === code); return w && w.name ? `${code} ${w.name}` : code; };
 
 function toast(msg, err) {
@@ -387,8 +387,8 @@ function renderLedger() {
   let h = '<tr><th>日期</th><th>倉庫</th><th>品名</th><th class="n">進貨</th><th class="n">出貨</th><th class="n">庫存</th><th>對象</th><th>登記者</th><th>來源</th><th></th></tr>';
   if (!rows.length) h += '<tr><td colspan="10" class="muted">沒有紀錄</td></tr>';
   rows.forEach(r => {
-    const inQ = r.type === '進貨' ? r.qty : r.type === '調整' && r.qty > 0 ? '+' + r.qty : '';
-    const outQ = r.type === '出貨' ? r.qty : r.type === '調整' && r.qty < 0 ? r.qty : '';
+    const inQ = r.type === '進貨' || r.type === '轉入' ? r.qty : r.type === '調整' && r.qty > 0 ? '+' + r.qty : '';
+    const outQ = r.type === '出貨' || r.type === '轉出' ? r.qty : r.type === '調整' && r.qty < 0 ? r.qty : '';
     h += `<tr><td>${esc(r.date)}</td><td>${esc(r.wh)}</td><td>${esc(r.product)}</td>
       <td class="n in">${inQ}</td><td class="n out">${outQ}</td><td class="n tot">${r.bal}</td>
       <td>${esc(r.target)}${r.type === '調整' ? '<span class="muted">盤點調整</span>' : ''}</td><td>${esc(r.by)}</td><td class="muted">${esc(r.source)}</td>
@@ -413,8 +413,8 @@ function exportXlsx() {
     const [pd, wh] = k.split('|');
     const aoa = [[`品名：${pd}（${whLabel(wh)}）`], ['日期', '進貨', '出貨', '庫存', '登記者', '對象']];
     list.forEach(r => aoa.push([r.date,
-      r.type === '進貨' ? r.qty : r.type === '調整' && r.qty > 0 ? r.qty : '',
-      r.type === '出貨' ? r.qty : r.type === '調整' && r.qty < 0 ? -r.qty : '',
+      r.type === '進貨' || r.type === '轉入' ? r.qty : r.type === '調整' && r.qty > 0 ? r.qty : '',
+      r.type === '出貨' || r.type === '轉出' ? r.qty : r.type === '調整' && r.qty < 0 ? -r.qty : '',
       r.bal, r.by, r.type === '調整' ? '盤點調整' : r.target]));
     const ws = XLSX.utils.aoa_to_sheet(aoa);
     ws['!cols'] = [{ wch: 12 }, { wch: 8 }, { wch: 8 }, { wch: 8 }, { wch: 10 }, { wch: 14 }];
